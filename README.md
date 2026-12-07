@@ -252,6 +252,27 @@ get a different piece.
 After a new copy is installed, the hosts and WallpaperAgent keep the old code
 until they are restarted. `make install` and the Homebrew cask restart them.
 
+## Windows
+
+A live desktop background for Windows 10 and 11, behind the desktop icons: one scene per
+monitor, drawn on the CPU, paused while a game or anything else covers the monitor in full screen.
+No music and no status line.
+
+Build with [Swift for Windows](https://www.swift.org/install/windows/), or take the
+`AsciiReef-windows` artifact from the `windows` workflow:
+
+```powershell
+.\Windows\build.ps1        # build\windows\AsciiReef.exe with the Swift runtime DLLs beside it
+```
+
+```powershell
+AsciiReef.exe [--scene reef|aquarium|forest|random] [--fps 30]
+AsciiReef.exe --install --scene forest   # start with Windows (HKCU\...\Run), with these options
+AsciiReef.exe --uninstall                # no longer start with Windows, and close the running one
+```
+
+Keep the DLLs next to the exe.
+
 ## Credits
 
 The look follows the ASCII aquarium clips posted by @ascii.lab. The code and the
