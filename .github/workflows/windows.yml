@@ -19,6 +19,8 @@ jobs:
         shell: pwsh
         run: |
           $exe = (Resolve-Path build/windows/AsciiReef.exe).Path
+          # without the Windows 10 entry the scenes cannot be layered child windows
+          if (-not (Select-String -Path $exe -Pattern '8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a' -SimpleMatch -Quiet)) { throw 'manifest not embedded' }
           $env:PATH = "$env:SystemRoot\System32"
           $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
           $p = Start-Process $exe -ArgumentList '--install', '--scene', 'forest' -Wait -PassThru

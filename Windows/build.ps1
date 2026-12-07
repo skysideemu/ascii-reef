@@ -9,7 +9,8 @@ New-Item -ItemType Directory -Force $out | Out-Null
 # the checks of exclusive access cost a quarter of the frame, and the scene has one owner; no console window
 swiftc -O -wmo -enforce-exclusivity=unchecked -swift-version 5 -module-name AsciiReef @core `
     Windows/SimdShim.swift Windows/CPURenderer.swift Windows/main.swift -o "$out/AsciiReef.exe" `
-    -Xlinker /SUBSYSTEM:WINDOWS -Xlinker /ENTRY:mainCRTStartup -luser32 -lgdi32 -lshell32 -ladvapi32 -lwinmm
+    -Xlinker /SUBSYSTEM:WINDOWS -Xlinker /ENTRY:mainCRTStartup `
+    -Xlinker /MANIFEST:EMBED -Xlinker /MANIFESTINPUT:Windows/AsciiReef.manifest -luser32 -lgdi32 -lshell32 -ladvapi32 -lwinmm
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $runtime = Split-Path (where.exe swiftCore.dll | Select-Object -First 1)
 Copy-Item "$runtime\*.dll" $out
