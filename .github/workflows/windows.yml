@@ -10,10 +10,23 @@ jobs:
       - uses: actions/checkout@v4
       - uses: compnerd/gha-setup-swift@main
         with:
-          branch: swift-6.1.2-release
-          tag: 6.1.2-RELEASE
+          swift-version: swift-6.1.2-release
+          swift-build: 6.1.2-RELEASE
       - run: ./Windows/build.ps1
         shell: pwsh
+      # the exe starts with only the DLLs beside it, and finds its way into the Run key and out again
+      - name: smoke test
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path build/windows/AsciiReef.exe).Path
+          $env:PATH = "$env:SystemRoot\System32"
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $p = Start-Process $exe -ArgumentList '--install', '--scene', 'forest' -Wait -PassThru
+          if ($p.ExitCode) { throw "--install exited with $($p.ExitCode)" }
+          $v = (Get-ItemProperty $run).AsciiReef
+          if ($v -ne "`"$exe`" --scene forest") { throw "Run value: $v" }
+          $p = Start-Process $exe -ArgumentList '--uninstall' -Wait -PassThru
+          if ($p.ExitCode -or (Get-ItemProperty $run).AsciiReef) { throw '--uninstall failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: AsciiReef-windows
