@@ -4,6 +4,9 @@ import Dispatch
 /// behind the characters and the characters themselves, into BGRA pixels.
 /// Without the status line: a wallpaper has none.
 final class CPURenderer {
+    /// pixels, right and bottom not included
+    struct Area { let left, top, right, bottom: Int }
+
     /// draws the 96 characters from " " on, one cell each, into a grey atlas of (cw * 96) x ch bytes
     private let makeAtlas: (_ cw: Int, _ ch: Int) -> [UInt8]
     private var atlas: [UInt8] = []
@@ -37,6 +40,7 @@ final class CPURenderer {
     private var dirty: [Bool] = []
     /// how much the light of a cell may drift, of 255, before it is drawn again: below what can be seen
     private let drift = 3
+    private let bridged = 32
 
     init(makeAtlas: @escaping (_ cw: Int, _ ch: Int) -> [UInt8]) {
         self.makeAtlas = makeAtlas
@@ -87,10 +91,10 @@ final class CPURenderer {
     /// One frame of `scene`, which must have been made for this grid, into `out`: width x height, BGRA,
     /// top row first. Only cells that look different from what `out` already holds are drawn again
     /// (with their neighbours, whose light they share); `out` must keep the last frame.
-    /// Returns whether anything was drawn.
+    /// Returns the pixels drawn again, the whole picture the first time, nothing when nothing changed.
     @discardableResult
-    func draw(scene: ReefScene, into out: UnsafeMutablePointer<UInt32>) -> Bool {
-        guard scene.cols == cols, scene.rows == rows, !atlas.isEmpty else { return false }
+    func draw(scene: ReefScene, into out: UnsafeMutablePointer<UInt32>) -> [Area] {
+        guard scene.cols == cols, scene.rows == rows, !atlas.isEmpty else { return [] }
         let n = cols * rows
         let water = scene.water
         let all = shownCells.count != n * 4 || shownWater.map { $0.top != water.top || $0.deep != water.deep } ?? true
@@ -100,7 +104,10 @@ final class CPURenderer {
             shownBack = scene.backdrop
             shownWater = water
         }
-        var changed = [Bool](repeating: all, count: n)
+        // a new character or colour is redrawn in its cell; new light also in the cells around,
+        // whose pixels take some of it
+        var newGlyph = [Bool](repeating: all, count: n)
+        var newLight = newGlyph
         let tol = drift
         scene.cells.withUnsafeBufferPointer { c in
         scene.glow.withUnsafeBufferPointer { g in
@@ -112,34 +119,57 @@ final class CPURenderer {
             for i in 0..<n {
                 let j = i * 4
                 if !all {
-                    var differs = false
+                    var glyph = false, lit = false
                     for k in j..<j + 4 {
-                        if c[k] != sc[k] || abs(Int(g[k]) - Int(sg[k])) > tol || abs(Int(b[k]) - Int(sb[k])) > tol { differs = true }
+                        if c[k] != sc[k] { glyph = true }
+                        if abs(Int(g[k]) - Int(sg[k])) > tol || abs(Int(b[k]) - Int(sb[k])) > tol { lit = true }
                     }
-                    guard differs else { continue }
-                    changed[i] = true
-                    for k in j..<j + 4 { sc[k] = c[k]; sg[k] = g[k]; sb[k] = b[k] }
+                    if glyph {
+                        newGlyph[i] = true
+                        for k in j..<j + 4 { sc[k] = c[k] }
+                    }
+                    guard lit else { continue }
+                    newLight[i] = true
+                    for k in j..<j + 4 { sg[k] = g[k]; sb[k] = b[k] }
                 }
                 light[i] = SIMD3(Float(sb[j]), Float(sb[j + 1]), Float(sb[j + 2])) * backK
                     + SIMD3(Float(sg[j]), Float(sg[j + 1]), Float(sg[j + 2])) * glowK
             }
         }}}}}}
-        // a pixel's light comes from its cell and the ones around it
         if dirty.count != n { dirty = [Bool](repeating: false, count: n) }
         var rowSpan = [(Int, Int)](repeating: (Int.max, -1), count: rows)
         for r in 0..<rows {
             for c in 0..<cols {
-                var d = false
-                for rr in max(r - 1, 0)...min(r + 1, rows - 1) {
-                    for cc in max(c - 1, 0)...min(c + 1, cols - 1) where changed[rr * cols + cc] { d = true }
+                var d = newGlyph[r * cols + c]
+                for rr in max(r - 1, 0)...min(r + 1, rows - 1) where !d {
+                    for cc in max(c - 1, 0)...min(c + 1, cols - 1) where newLight[rr * cols + cc] { d = true }
                 }
                 dirty[r * cols + c] = d
                 if d { rowSpan[r] = (min(rowSpan[r].0, c), max(rowSpan[r].1, c)) }
             }
         }
-
-        guard rowSpan.contains(where: { $0.1 >= 0 }) else { return false }
-        let (w, h, cols, rows, cw, ch, ox, oy) = (width, height, cols, rows, cellW, cellH, originX, originY)
+        // what to copy to the screen: the runs of redrawn cells on each line; a gap shorter than
+        // `bridged` is copied along, since each copy costs more than a few cells' worth of pixels
+        var areas: [Area] = []
+        let (cw, ch, ox, oy, w, h) = (cellW, cellH, originX, originY, width, height)
+        for r in 0..<rows where rowSpan[r].1 >= 0 {
+            var c = rowSpan[r].0
+            while c <= rowSpan[r].1 {
+                var end = c, k = c + 1
+                while k <= rowSpan[r].1 && k - end <= bridged {
+                    if dirty[r * cols + k] { end = k }
+                    k += 1
+                }
+                let a = Area(left: max(ox + c * cw, 0), top: max(oy + r * ch, 0),
+                             right: min(ox + (end + 1) * cw, w), bottom: min(oy + (r + 1) * ch, h))
+                if a.left < a.right && a.top < a.bottom { areas.append(a) }
+                c = end + 1
+                while c <= rowSpan[r].1 && !dirty[r * cols + c] { c += 1 }
+            }
+        }
+        if all { areas = [Area(left: 0, top: 0, right: w, bottom: h)] }
+        guard !areas.isEmpty else { return [] }
+        let (cols, rows) = (cols, rows)
         let atlasW = cw * 96
         let one = SIMD3<Float>(repeating: 1)
         scene.cells.withUnsafeBufferPointer { cells in
@@ -191,6 +221,6 @@ final class CPURenderer {
                 }
             }
         }}}}}}}}}
-        return true
+        return areas
     }
 }

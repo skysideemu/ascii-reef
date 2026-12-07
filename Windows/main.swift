@@ -235,11 +235,22 @@ final class Screen {
         scene.advance(Float(Double(now - last) / 1e9))
         last = now
         scene.render()
-        // only what changed is drawn again; nothing changed, nothing to show
-        guard renderer.draw(scene: scene, into: pixels) else { return }
+        // only what changed is drawn again, and only that goes to the screen
+        let areas = renderer.draw(scene: scene, into: pixels)
+        guard !areas.isEmpty else { return }
         for p in parts {
+            let w = p.rect.right - p.rect.left, h = p.rect.bottom - p.rect.top
+            let mine = areas.filter { $0.right > Int(p.srcX) && $0.left < Int(p.srcX + p.srcW) }
+            guard !mine.isEmpty else { continue }
             let screen = GetDC(p.hwnd)
-            blit(p, to: screen)
+            if w == p.srcW && h == height {
+                for a in mine {
+                    let l = max(Int32(a.left), p.srcX), r = min(Int32(a.right), p.srcX + p.srcW)
+                    BitBlt(screen, l - p.srcX, Int32(a.top), r - l, Int32(a.bottom - a.top), dc, l, Int32(a.top), DWORD(SRCCOPY))
+                }
+            } else {
+                blit(p, to: screen)
+            }
             ReleaseDC(p.hwnd, screen)
         }
     }
