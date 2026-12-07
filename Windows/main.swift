@@ -339,7 +339,7 @@ func build() {
             var info = MONITORINFO()
             info.cbSize = DWORD(MemoryLayout<MONITORINFO>.size)
             if let m = rect?.pointee {
-                let work = GetMonitorInfoW(monitor, &info).boolValue ? info.rcWork : m
+                let work = GetMonitorInfoW(monitor, &info) ? info.rcWork : m
                 UnsafeMutablePointer<[(rect: RECT, work: RECT)]>(bitPattern: Int(out))!.pointee.append((m, work))
             }
             return true
@@ -360,7 +360,7 @@ func covered(_ s: Screen) -> Bool {
     var windows: [RECT] = []
     withUnsafeMutablePointer(to: &windows) { out in
         _ = EnumWindows({ hwnd, out in
-            if !IsWindowVisible(hwnd).boolValue || IsIconic(hwnd).boolValue { return true }
+            if !IsWindowVisible(hwnd) || IsIconic(hwnd) { return true }
             // overlays (the game bar, a GPU driver's) lie over everything without hiding it
             let ex = DWORD(truncatingIfNeeded: GetWindowLongW(hwnd, GWL_EXSTYLE))
             if ex & DWORD(WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) != 0 { return true }
