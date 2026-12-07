@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(simd)
 import simd
+#endif
 
 /// A sea anemone: arms are chains of points that sway in the surge, make
 /// room for the fish and then ease back to where they grew.

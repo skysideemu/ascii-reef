@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(simd)
 import simd
+#endif
 
 enum SceneKind: String, CaseIterable {
     case reef, aquarium, forest

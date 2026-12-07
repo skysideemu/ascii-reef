@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(simd)
 import simd
+#endif
 
 /// Kelp held up from above: a long thin stem from the floor to the surface, taut between the two,
 /// small plump leaves all round it, their tips up, and a float swelling it here and there. It cannot

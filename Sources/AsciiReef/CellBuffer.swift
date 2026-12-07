@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(simd)
 import simd
+#endif
 
 enum Mat {
     static let empty: UInt8 = 0

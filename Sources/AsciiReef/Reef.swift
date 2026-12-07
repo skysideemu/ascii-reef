@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(simd)
 import simd
+#endif
 
 /// The open reef: an anemone on a rise in the sand, sea fans beside it, shafts of light in dark water.
 final class Reef: Habitat {

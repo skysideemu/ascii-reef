@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(simd)
 import simd
+#endif
 
 /// Whoever is in the water, the place they are in, and the pass that turns it all into characters.
 final class ReefScene {

@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(simd)
 import simd
+#endif
 
 /// The floor of a scene, as heights over a grid. Everything stands on it and it hides what is behind its crests.
 final class Seabed {

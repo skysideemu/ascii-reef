@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(simd)
 import simd
+#endif
 
 /// A small sea-water tank seen through its front glass: sand banked up to the back, a few stones,
 /// a lamp over the water. The tank is far wider than the glass shows: its ends are out of sight.

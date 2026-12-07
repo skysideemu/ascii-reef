@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(simd)
 import simd
+#endif
 
 /// A moon jellyfish, Aurelia aurita. Its bell is a sheet the ring muscle pulls in and the jelly springs back;
 /// the water its walls sweep aside is what moves and turns it. The tentacles round its edge and the four

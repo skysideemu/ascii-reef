@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(simd)
 import simd
+#endif
 
 /// Sea grass: flat blades that are chains of points. They sway with the water, give way to
 /// whoever pushes through them and ease back.

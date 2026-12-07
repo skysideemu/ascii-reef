@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(simd)
 import simd
+#endif
 
 /// A giant clam: two fluted valves hinged at the bottom, open at the top, and the bright mantle that
 /// fills the gap between them. It shuts when something comes close, and opens again slowly.

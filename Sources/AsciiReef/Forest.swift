@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(simd)
 import simd
+#endif
 
 /// Open water with kelp rising through it from somewhere far below: room for jellyfish.
 final class Forest: Habitat {
