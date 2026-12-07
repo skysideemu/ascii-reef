@@ -149,9 +149,19 @@ func desktop() -> (parent: HWND, below: HWND?)? {
     return worker.map { ($0, nil) }
 }
 
+/// One scene across every monitor. Each shows its own stretch of it from top to bottom, so a monitor
+/// smaller or set higher than the others has nothing cut off: the scene is as tall as the tallest, and
+/// is drawn smaller on the others.
 final class Screen {
-    let rect: RECT
-    let hwnd: HWND
+    struct Part {
+        let hwnd: HWND
+        let rect: RECT
+        /// where in the scene, pixels
+        let srcX: Int32
+        let srcW: Int32
+    }
+    let parts: [Part]
+    let height: Int32
     let dc: HDC
     let bitmap: HBITMAP
     let pixels: UnsafeMutablePointer<UInt32>
@@ -160,19 +170,28 @@ final class Screen {
     var scene: ReefScene?
     var last: UInt64 = 0
 
-    init?(rect: RECT, parent: HWND, below: HWND?) {
-        self.rect = rect
-        let w = rect.right - rect.left, h = rect.bottom - rect.top
-        var tl = POINT(x: rect.left, y: rect.top)
-        ScreenToClient(parent, &tl)
-        guard let hwnd = CreateWindowExW(DWORD(WS_EX_LAYERED | WS_EX_NOACTIVATE), screenClass, nil,
-                                         DWORD(WS_CHILD | WS_VISIBLE), tl.x, tl.y, w, h, parent, nil, instance, nil)
-        else { return nil }
-        self.hwnd = hwnd
-        SetLayeredWindowAttributes(hwnd, 0, 255, DWORD(LWA_ALPHA))
-        if let below = below {
-            SetWindowPos(hwnd, below, 0, 0, 0, 0, UINT(SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE))
+    init?(monitors: [RECT], parent: HWND, below: HWND?) {
+        let h = monitors.map { $0.bottom - $0.top }.max() ?? 0
+        height = h
+        var w: Int32 = 0
+        var parts: [Part] = []
+        for m in monitors.sorted(by: { $0.left < $1.left }) {
+            let mw = m.right - m.left, mh = m.bottom - m.top
+            guard mw > 0, mh > 0 else { continue }
+            let srcW = Int32((Double(mw) * Double(h) / Double(mh)).rounded())
+            var tl = POINT(x: m.left, y: m.top)
+            ScreenToClient(parent, &tl)
+            guard let hwnd = CreateWindowExW(DWORD(WS_EX_LAYERED | WS_EX_NOACTIVATE), screenClass, nil,
+                                             DWORD(WS_CHILD | WS_VISIBLE), tl.x, tl.y, mw, mh, parent, nil, instance, nil)
+            else { continue }
+            SetLayeredWindowAttributes(hwnd, 0, 255, DWORD(LWA_ALPHA))
+            if let below = below {
+                SetWindowPos(hwnd, below, 0, 0, 0, 0, UINT(SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE))
+            }
+            parts.append(Part(hwnd: hwnd, rect: m, srcX: w, srcW: srcW))
+            w += srcW
         }
+        guard w > 0, h > 0 else { return nil }
         var bi = BITMAPINFO()
         bi.bmiHeader.biSize = DWORD(MemoryLayout<BITMAPINFOHEADER>.size)
         bi.bmiHeader.biWidth = w
@@ -183,7 +202,8 @@ final class Screen {
         var bits: UnsafeMutableRawPointer?
         guard let dc = CreateCompatibleDC(nil),
               let bmp = CreateDIBSection(dc, &bi, UINT(DIB_RGB_COLORS), &bits, nil, 0), let bits = bits
-        else { DestroyWindow(hwnd); return nil }
+        else { for p in parts { DestroyWindow(p.hwnd) }; return nil }
+        self.parts = parts
         self.dc = dc
         bitmap = bmp
         pixels = bits.assumingMemoryBound(to: UInt32.self)
@@ -194,7 +214,7 @@ final class Screen {
     }
 
     func close() {
-        DestroyWindow(hwnd)
+        for p in parts { DestroyWindow(p.hwnd) }
         DeleteDC(dc)
         DeleteObject(bitmap)
     }
@@ -213,10 +233,23 @@ final class Screen {
         last = now
         scene.render()
         renderer.draw(scene: scene, into: pixels)
-        let w = rect.right - rect.left, h = rect.bottom - rect.top
-        let screen = GetDC(hwnd)
-        BitBlt(screen, 0, 0, w, h, dc, 0, 0, DWORD(SRCCOPY))
-        ReleaseDC(hwnd, screen)
+        for p in parts {
+            let screen = GetDC(p.hwnd)
+            blit(p, to: screen)
+            ReleaseDC(p.hwnd, screen)
+        }
+    }
+
+    func blit(_ p: Part, to target: HDC?) {
+        let w = p.rect.right - p.rect.left, h = p.rect.bottom - p.rect.top
+        if w == p.srcW && h == height {
+            BitBlt(target, 0, 0, w, h, dc, p.srcX, 0, DWORD(SRCCOPY))
+        } else {
+            // smoothed, or the characters break up
+            SetStretchBltMode(target, Int32(HALFTONE))
+            SetBrushOrgEx(target, 0, 0, nil)
+            StretchBlt(target, 0, 0, w, h, dc, p.srcX, 0, p.srcW, height, DWORD(SRCCOPY))
+        }
     }
 
     /// What `Settings` gives each scene when nothing was changed in its options.
@@ -254,9 +287,7 @@ wc.lpfnWndProc = { hwnd, msg, wp, lp in
     case UINT(WM_PAINT):
         var ps = PAINTSTRUCT()
         let dc = BeginPaint(hwnd, &ps)
-        if let s = screens.first(where: { $0.hwnd == hwnd }) {
-            BitBlt(dc, 0, 0, s.rect.right - s.rect.left, s.rect.bottom - s.rect.top, s.dc, 0, 0, DWORD(SRCCOPY))
-        }
+        for s in screens { for p in s.parts where p.hwnd == hwnd { s.blit(p, to: dc) } }
         EndPaint(hwnd, &ps)
         return 0
     default: return DefWindowProcW(hwnd, msg, wp, lp)
@@ -298,19 +329,14 @@ func build() {
     for s in screens { s.close() }
     screens = []
     guard let (parent, below) = desktop() else { return }
-    // one scene over every monitor: the rectangle round all of them
-    var all = RECT(left: Int32.max, top: Int32.max, right: Int32.min, bottom: Int32.min)
-    withUnsafeMutablePointer(to: &all) { out in
+    var found: [RECT] = []
+    withUnsafeMutablePointer(to: &found) { out in
         _ = EnumDisplayMonitors(nil, nil, { _, _, rect, out in
-            if let m = rect?.pointee, let all = UnsafeMutablePointer<RECT>(bitPattern: Int(out)) {
-                all.pointee = RECT(left: min(all.pointee.left, m.left), top: min(all.pointee.top, m.top),
-                                   right: max(all.pointee.right, m.right), bottom: max(all.pointee.bottom, m.bottom))
-            }
+            if let m = rect?.pointee { UnsafeMutablePointer<[RECT]>(bitPattern: Int(out))!.pointee.append(m) }
             return true
         }, LPARAM(Int(bitPattern: out)))
     }
-    guard all.right > all.left, all.bottom > all.top else { return }
-    screens = Screen(rect: all, parent: parent, below: below).map { [$0] } ?? []
+    screens = Screen(monitors: found, parent: parent, below: below).map { [$0] } ?? []
 }
 
 /// A window that covers every monitor: nothing of the desktop to see. Anything less, a game in full
@@ -320,7 +346,7 @@ func covered(_ s: Screen) -> Bool {
     if ["Progman", "WorkerW", "Shell_TrayWnd"].contains(className(fg)) { return false }
     var r = RECT()
     GetWindowRect(fg, &r)
-    return r.left <= s.rect.left && r.top <= s.rect.top && r.right >= s.rect.right && r.bottom >= s.rect.bottom
+    return s.parts.allSatisfy { r.left <= $0.rect.left && r.top <= $0.rect.top && r.right >= $0.rect.right && r.bottom >= $0.rect.bottom }
 }
 
 /// Puts the wallpaper back where the scenes were.
@@ -344,7 +370,7 @@ while running {
     }
     if !running { break }
     // Explorer restarted, and the windows went with it
-    if rebuild || screens.contains(where: { !IsWindow($0.hwnd) }) {
+    if rebuild || screens.contains(where: { $0.parts.contains { !IsWindow($0.hwnd) } }) {
         rebuild = false
         build()
     }
