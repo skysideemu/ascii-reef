@@ -313,9 +313,9 @@ func build() {
     screens = Screen(rect: all, parent: parent, below: below).map { [$0] } ?? []
 }
 
-/// A game or a presentation in full screen, or a window that covers every monitor: nothing to see there.
-func covered(_ s: Screen, busy: Bool) -> Bool {
-    if busy { return true }
+/// A window that covers every monitor: nothing of the desktop to see. Anything less, a game in full
+/// screen on one monitor included, leaves some of it in sight, and the scene goes on.
+func covered(_ s: Screen) -> Bool {
     guard let fg = GetForegroundWindow() else { return false }
     if ["Progman", "WorkerW", "Shell_TrayWnd"].contains(className(fg)) { return false }
     var r = RECT()
@@ -350,11 +350,8 @@ while running {
     }
     let now = DispatchTime.now().uptimeNanoseconds
     if now >= next {
-        var state = QUERY_USER_NOTIFICATION_STATE(0)
-        SHQueryUserNotificationState(&state)
-        let busy = state == QUNS_BUSY || state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE
         for s in screens {
-            if covered(s, busy: busy) { s.last = now } else { s.frame(now: now) }
+            if covered(s) { s.last = now } else { s.frame(now: now) }
         }
         next = max(next + period, now)
     }
