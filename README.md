@@ -254,8 +254,8 @@ until they are restarted. `make install` and the Homebrew cask restart them.
 
 ## Windows
 
-A live desktop background for Windows 10 and 11, behind the desktop icons: one scene per
-monitor, drawn on the CPU, paused while a game or anything else covers the monitor in full screen.
+A live desktop background for Windows 10 and 11, behind the desktop icons: one scene across
+all monitors, drawn on the CPU, paused while a game runs in full screen or a window covers all of it.
 No music and no status line.
 
 Build with [Swift for Windows](https://www.swift.org/install/windows/), or take the

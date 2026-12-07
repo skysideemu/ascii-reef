@@ -1182,7 +1182,7 @@ final class Crab: Mover {
     /// last joint hooked down, each part thicker in its middle than at its joints.
     private func legCurve(_ hip: V3, _ knee: V3, _ foot: V3, _ l: Leg) -> ([V3], [Float], [Float]) {
         let out = norm(V3(foot.x - hip.x, 0, foot.z - hip.z), S * l.side)
-        let ctl = [
+        let ctl: [V3] = [
             hip,
             lerp(hip, knee, 0.5) + U * (0.04 * l.bow * W),
             knee - U * (0.02 * W),

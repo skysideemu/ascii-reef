@@ -1,4 +1,4 @@
-// ASCII Reef as a live desktop background on Windows: one scene per monitor, drawn on
+// ASCII Reef as a live desktop background on Windows: one scene across all monitors, drawn on
 // the CPU into a window behind the desktop icons.
 //
 //   AsciiReef.exe [--scene aquarium|reef|forest|random] [--fps 30]   aquarium by default
@@ -150,7 +150,6 @@ func desktop() -> (parent: HWND, below: HWND?)? {
 }
 
 final class Screen {
-    let monitor: HMONITOR
     let rect: RECT
     let hwnd: HWND
     let dc: HDC
@@ -161,8 +160,7 @@ final class Screen {
     var scene: ReefScene?
     var last: UInt64 = 0
 
-    init?(monitor: HMONITOR, rect: RECT, parent: HWND, below: HWND?) {
-        self.monitor = monitor
+    init?(rect: RECT, parent: HWND, below: HWND?) {
         self.rect = rect
         let w = rect.right - rect.left, h = rect.bottom - rect.top
         var tl = POINT(x: rect.left, y: rect.top)
@@ -300,22 +298,25 @@ func build() {
     for s in screens { s.close() }
     screens = []
     guard let (parent, below) = desktop() else { return }
-    var found: [(HMONITOR, RECT)] = []
-    withUnsafeMutablePointer(to: &found) { out in
-        _ = EnumDisplayMonitors(nil, nil, { mon, _, rect, out in
-            if let mon = mon, let rect = rect {
-                UnsafeMutablePointer<[(HMONITOR, RECT)]>(bitPattern: Int(out))!.pointee.append((mon, rect.pointee))
+    // one scene over every monitor: the rectangle round all of them
+    var all = RECT(left: Int32.max, top: Int32.max, right: Int32.min, bottom: Int32.min)
+    withUnsafeMutablePointer(to: &all) { out in
+        _ = EnumDisplayMonitors(nil, nil, { _, _, rect, out in
+            if let m = rect?.pointee, let all = UnsafeMutablePointer<RECT>(bitPattern: Int(out)) {
+                all.pointee = RECT(left: min(all.pointee.left, m.left), top: min(all.pointee.top, m.top),
+                                   right: max(all.pointee.right, m.right), bottom: max(all.pointee.bottom, m.bottom))
             }
             return true
         }, LPARAM(Int(bitPattern: out)))
     }
-    screens = found.compactMap { Screen(monitor: $0.0, rect: $0.1, parent: parent, below: below) }
+    guard all.right > all.left, all.bottom > all.top else { return }
+    screens = Screen(rect: all, parent: parent, below: below).map { [$0] } ?? []
 }
 
-/// A game or a presentation in full screen, or a window that covers the whole monitor: nothing to see there.
+/// A game or a presentation in full screen, or a window that covers every monitor: nothing to see there.
 func covered(_ s: Screen, busy: Bool) -> Bool {
     if busy { return true }
-    guard let fg = GetForegroundWindow(), MonitorFromWindow(fg, DWORD(MONITOR_DEFAULTTONULL)) == s.monitor else { return false }
+    guard let fg = GetForegroundWindow() else { return false }
     if ["Progman", "WorkerW", "Shell_TrayWnd"].contains(className(fg)) { return false }
     var r = RECT()
     GetWindowRect(fg, &r)
