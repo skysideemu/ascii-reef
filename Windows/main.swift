@@ -156,6 +156,8 @@ final class Screen {
     struct Part {
         let hwnd: HWND
         let rect: RECT
+        /// the monitor without the taskbar: a maximized window covers this much
+        let work: RECT
         /// where in the scene, pixels
         let srcX: Int32
         let srcW: Int32
@@ -170,12 +172,12 @@ final class Screen {
     var scene: ReefScene?
     var last: UInt64 = 0
 
-    init?(monitors: [RECT], parent: HWND, below: HWND?) {
-        let h = monitors.map { $0.bottom - $0.top }.max() ?? 0
+    init?(monitors: [(rect: RECT, work: RECT)], parent: HWND, below: HWND?) {
+        let h = monitors.map { $0.rect.bottom - $0.rect.top }.max() ?? 0
         height = h
         var w: Int32 = 0
         var parts: [Part] = []
-        for m in monitors.sorted(by: { $0.left < $1.left }) {
+        for (m, work) in monitors.sorted(by: { $0.rect.left < $1.rect.left }) {
             let mw = m.right - m.left, mh = m.bottom - m.top
             guard mw > 0, mh > 0 else { continue }
             let srcW = Int32((Double(mw) * Double(h) / Double(mh)).rounded())
@@ -188,7 +190,7 @@ final class Screen {
             if let below = below {
                 SetWindowPos(hwnd, below, 0, 0, 0, 0, UINT(SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE))
             }
-            parts.append(Part(hwnd: hwnd, rect: m, srcX: w, srcW: srcW))
+            parts.append(Part(hwnd: hwnd, rect: m, work: work, srcX: w, srcW: srcW))
             w += srcW
         }
         guard w > 0, h > 0 else { return nil }
@@ -227,12 +229,14 @@ final class Screen {
             dress(s)
             scene = s
             last = now
+            renderer.invalidate()
         }
         guard let scene = scene else { return }
         scene.advance(Float(Double(now - last) / 1e9))
         last = now
         scene.render()
-        renderer.draw(scene: scene, into: pixels)
+        // only what changed is drawn again; nothing changed, nothing to show
+        guard renderer.draw(scene: scene, into: pixels) else { return }
         for p in parts {
             let screen = GetDC(p.hwnd)
             blit(p, to: screen)
@@ -329,24 +333,51 @@ func build() {
     for s in screens { s.close() }
     screens = []
     guard let (parent, below) = desktop() else { return }
-    var found: [RECT] = []
+    var found: [(rect: RECT, work: RECT)] = []
     withUnsafeMutablePointer(to: &found) { out in
-        _ = EnumDisplayMonitors(nil, nil, { _, _, rect, out in
-            if let m = rect?.pointee { UnsafeMutablePointer<[RECT]>(bitPattern: Int(out))!.pointee.append(m) }
+        _ = EnumDisplayMonitors(nil, nil, { monitor, _, rect, out in
+            var info = MONITORINFO()
+            info.cbSize = DWORD(MemoryLayout<MONITORINFO>.size)
+            if let m = rect?.pointee {
+                let work = GetMonitorInfoW(monitor, &info).boolValue ? info.rcWork : m
+                UnsafeMutablePointer<[(rect: RECT, work: RECT)]>(bitPattern: Int(out))!.pointee.append((m, work))
+            }
             return true
         }, LPARAM(Int(bitPattern: out)))
     }
     screens = Screen(monitors: found, parent: parent, below: below).map { [$0] } ?? []
 }
 
-/// A window that covers every monitor: nothing of the desktop to see. Anything less, a game in full
-/// screen on one monitor included, leaves some of it in sight, and the scene goes on.
+/// DwmGetWindowAttribute, looked up at run time: the WinSDK module has no dwmapi
+let dwmGetWindowAttribute = GetProcAddress(LoadLibraryW("dwmapi.dll".wide), "DwmGetWindowAttribute").map {
+    unsafeBitCast($0, to: (@convention(c) (HWND?, DWORD, UnsafeMutableRawPointer?, DWORD) -> HRESULT).self)
+}
+
+/// Every monitor has a window over all of it but the taskbar (a maximized one will do, a game in full
+/// screen too): nothing of the desktop to see. While any of it is in sight, a game in full screen
+/// on one monitor of two included, the scene goes on.
 func covered(_ s: Screen) -> Bool {
-    guard let fg = GetForegroundWindow() else { return false }
-    if ["Progman", "WorkerW", "Shell_TrayWnd"].contains(className(fg)) { return false }
-    var r = RECT()
-    GetWindowRect(fg, &r)
-    return s.parts.allSatisfy { r.left <= $0.rect.left && r.top <= $0.rect.top && r.right >= $0.rect.right && r.bottom >= $0.rect.bottom }
+    var windows: [RECT] = []
+    withUnsafeMutablePointer(to: &windows) { out in
+        _ = EnumWindows({ hwnd, out in
+            if !IsWindowVisible(hwnd).boolValue || IsIconic(hwnd).boolValue { return true }
+            // overlays (the game bar, a GPU driver's) lie over everything without hiding it
+            let ex = DWORD(truncatingIfNeeded: GetWindowLongW(hwnd, GWL_EXSTYLE))
+            if ex & DWORD(WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) != 0 { return true }
+            // windows on other virtual desktops, and suspended apps, are visible but cloaked
+            var cloaked: DWORD = 0
+            _ = dwmGetWindowAttribute?(hwnd, 14 /* DWMWA_CLOAKED */, &cloaked, DWORD(MemoryLayout<DWORD>.size))
+            if cloaked != 0 { return true }
+            if ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"].contains(className(hwnd)) { return true }
+            var r = RECT()
+            GetWindowRect(hwnd, &r)
+            UnsafeMutablePointer<[RECT]>(bitPattern: Int(out))!.pointee.append(r)
+            return true
+        }, LPARAM(Int(bitPattern: out)))
+    }
+    return s.parts.allSatisfy { p in
+        windows.contains { $0.left <= p.work.left && $0.top <= p.work.top && $0.right >= p.work.right && $0.bottom >= p.work.bottom }
+    }
 }
 
 /// Puts the wallpaper back where the scenes were.
@@ -376,10 +407,12 @@ while running {
     }
     let now = DispatchTime.now().uptimeNanoseconds
     if now >= next {
+        // hidden, it only looks a few times a second whether it can be seen again
+        var hidden = !screens.isEmpty
         for s in screens {
-            if covered(s) { s.last = now } else { s.frame(now: now) }
+            if covered(s) { s.last = now } else { s.frame(now: now); hidden = false }
         }
-        next = max(next + period, now)
+        next = max(next + (hidden ? max(period, 250_000_000) : period), now)
     }
     let wait = next > now ? (next - now) / 1_000_000 : 0
     MsgWaitForMultipleObjects(0, nil, false, DWORD(wait), DWORD(QS_ALLINPUT))
