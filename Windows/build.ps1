@@ -6,6 +6,12 @@ $core = 'Core', 'CellBuffer', 'Seabed', 'Fish', 'Crab', 'Jellyfish', 'Anemone', 
     ForEach-Object { "Sources/AsciiReef/$_.swift" }
 $out = 'build/windows'
 New-Item -ItemType Directory -Force $out | Out-Null
+# the linker embeds the manifest with mt.exe, which lives in the Windows SDK but not on the PATH
+if (-not (Get-Command mt.exe -ErrorAction SilentlyContinue)) {
+    $mt = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\mt.exe" | Sort-Object FullName | Select-Object -Last 1
+    if (-not $mt) { throw 'mt.exe not found: install the Windows SDK' }
+    $env:PATH += ";$($mt.DirectoryName)"
+}
 # the checks of exclusive access cost a quarter of the frame, and the scene has one owner; no console window
 swiftc -O -wmo -enforce-exclusivity=unchecked -swift-version 5 -module-name AsciiReef @core `
     Windows/SimdShim.swift Windows/CPURenderer.swift Windows/main.swift -o "$out/AsciiReef.exe" `
