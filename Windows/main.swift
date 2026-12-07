@@ -1,7 +1,7 @@
 // ASCII Reef as a live desktop background on Windows: one scene per monitor, drawn on
 // the CPU into a window behind the desktop icons.
 //
-//   AsciiReef.exe [--scene reef|aquarium|forest|random] [--fps 30]
+//   AsciiReef.exe [--scene aquarium|reef|forest|random] [--fps 30]   aquarium by default
 //   AsciiReef.exe --install [options]   start with Windows (HKCU Run), with these options
 //   AsciiReef.exe --uninstall           no longer start with Windows, and close the running one
 
@@ -10,7 +10,7 @@ import WinSDK
 
 // MARK: options
 
-var choice = "random"
+var choice = "aquarium"
 var fps = 30
 var install = false, uninstall = false
 var kept: [String] = []

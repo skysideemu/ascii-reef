@@ -266,7 +266,7 @@ Build with [Swift for Windows](https://www.swift.org/install/windows/), or take 
 ```
 
 ```powershell
-AsciiReef.exe [--scene reef|aquarium|forest|random] [--fps 30]
+AsciiReef.exe [--scene aquarium|reef|forest|random] [--fps 30]   # the aquarium by default
 AsciiReef.exe --install --scene forest   # start with Windows (HKCU\...\Run), with these options
 AsciiReef.exe --uninstall                # no longer start with Windows, and close the running one
 ```
