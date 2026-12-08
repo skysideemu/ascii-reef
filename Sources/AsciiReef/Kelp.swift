@@ -140,6 +140,8 @@ final class Kelp {
         var mid = [Float](repeating: 0, count: 64)
         var body = [Vtx](repeating: blank, count: 4 * K)
         let cols = Float(buf.cols), rows = Float(buf.rows)
+        // the same K angles round every stem, leaf and float
+        let round = (0..<K).map { j -> (c: Float, s: Float) in let a = Float(j) / Float(K) * TAU; return (cos(a), sin(a)) }
 
         @inline(__always) func light(_ p: V3, _ nrm: V3, _ z: Float) -> Float {
             let facing = abs(simd_dot(nrm, norm(cam.pos - p)))
@@ -158,8 +160,7 @@ final class Kelp {
                 let r = radius * (i == 0 || i == 3 ? 0.35 : (i == 1 ? 1 : 0.8))
                 let c = a + (b - a) * v
                 for q in 0..<K {
-                    let ang = Float(q) / Float(K) * TAU
-                    let nrm = e1 * cos(ang) + e2 * sin(ang)
+                    let nrm = e1 * round[q].c + e2 * round[q].s
                     let p = c + nrm * r
                     body[i * K + q] = Vtx(s: cam.project(p), lum: light(p, nrm, z) * (0.7 + 0.3 * max(0, simd_dot(nrm, lightDir))), p: par)
                 }
@@ -197,8 +198,7 @@ final class Kelp {
                 let par = V3(code(s, part: 0, u), ax / al, ay / al)
                 mid[k] = light(s.pos[k], view, sc[k].z)
                 for j in 0..<K {
-                    let ang = Float(j) / Float(K) * TAU
-                    let nrm = e1 * cos(ang) + e2 * sin(ang)
+                    let nrm = e1 * round[j].c + e2 * round[j].s
                     ring[k * K + j] = Vtx(s: cam.project(s.pos[k] + nrm * s.radius),
                                           lum: mid[k] * (0.55 + 0.45 * max(0, simd_dot(nrm, view))), p: par)
                 }
@@ -221,7 +221,7 @@ final class Kelp {
             for (j, at) in s.floats.enumerated() {
                 let (p, dir, _) = along(s, at)
                 let ps = cam.project(p)
-                if ps.y < -4 || ps.y > rows + 4 { continue }
+                if ps.y < -4 || ps.y > rows + 4 || ps.x < -8 || ps.x > cols + 8 { continue }
                 pod(p - dir * 0.05, p + dir * 0.05, radius: 1.45 * s.radius, fat: 0.3, par: beadPar, oid: id + 1 + UInt16(j % 2))
             }
 
@@ -229,7 +229,7 @@ final class Kelp {
             for (j, leaf) in s.leaves.enumerated() {
                 let (p, dir, drift) = along(s, leaf.at)
                 let ps = cam.project(p)
-                if ps.y < -4 || ps.y > rows + 4 { continue }
+                if ps.y < -4 || ps.y > rows + 4 || ps.x < -8 || ps.x > cols + 8 { continue }
                 let e = norm(simd_cross(dir, V3(0, 0, 1)), V3(1, 0, 0))
                 let f = simd_cross(dir, e)
                 let out = e * cos(leaf.around) + f * sin(leaf.around)
