@@ -8,6 +8,7 @@
 
 import AppKit
 import AVFoundation
+import ImageIO
 import ScreenSaver
 
 // the saver leaves out the music and the status line, and stays when the real saver stops
@@ -53,6 +54,42 @@ if film != nil {
     player.isMuted = true
     player.preventsDisplaySleepDuringVideoPlayback = false
     player.play()
+}
+
+// While Spaces slide past each other, macOS shows its own desktop picture, and windows on all Spaces come only
+// after: so that picture is kept the frame of the film now showing, made again on each change of Space.
+let stills = film.map { AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: $0))) }
+var stillName = 0
+func keepStill() {
+    guard let stills = stills else { return }
+    stills.generateCGImagesAsynchronously(forTimes: [NSValue(time: player.currentTime())]) { _, image, _, result, _ in
+        guard result == .succeeded, let image = image else { return }
+        DispatchQueue.main.async {
+            let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("AsciiReef")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            // a new name each time: macOS keeps showing what it read from a name it already knows
+            stillName = 1 - stillName
+            let url = dir.appendingPathComponent("still-\(stillName).jpg")
+            guard let out = CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil) else { return }
+            CGImageDestinationAddImage(out, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+            guard CGImageDestinationFinalize(out) else { return }
+            for screen in NSScreen.screens {
+                try? NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [
+                    .imageScaling: NSImageScaling.scaleProportionallyUpOrDown.rawValue, .allowClipping: true,
+                ])
+            }
+        }
+    }
+}
+if film != nil {
+    keepStill()
+    NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification,
+                                                      object: nil, queue: .main) { _ in keepStill() }
+    // nothing played while windows hide all of the desktop
+    NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
+                                           object: nil, queue: .main) { _ in
+        if windows.contains(where: { $0.occlusionState.contains(.visible) }) { player.play() } else { player.pause() }
+    }
 }
 
 // a window per screen, made again when screens come, go or change size
