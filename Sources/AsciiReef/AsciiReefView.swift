@@ -247,6 +247,9 @@ public final class AsciiReefView: ScreenSaverView {
             AsciiReefView.missedOne()
             return
         }
+        // ScreenSaverEngine keeps to animationTimeInterval; a host of another kind may ask at the rate
+        // of the display (120 Hz on ProMotion), several times the work: the frames in between are left out
+        if lastFrame > 0 && CACurrentMediaTime() - lastFrame < animationTimeInterval * 0.9 { return }
         if musicPending {
             startMusicIfWanted()
             if holdsMusic || CACurrentMediaTime() > musicDeadline { musicPending = false }
