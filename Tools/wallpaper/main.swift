@@ -8,7 +8,6 @@
 
 import AppKit
 import AVFoundation
-import ImageIO
 import ScreenSaver
 
 // the saver leaves out the music and the status line, and stays when the real saver stops
@@ -56,35 +55,13 @@ if film != nil {
     player.play()
 }
 
-// While Spaces slide past each other, macOS shows its own desktop picture, and windows on all Spaces come only
-// after: so that picture is kept the frame of the film now showing, made again on each change of Space.
-let stills = film.map { AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: $0))) }
-var stillName = 0
-func keepStill() {
-    guard let stills = stills else { return }
-    stills.generateCGImagesAsynchronously(forTimes: [NSValue(time: player.currentTime())]) { _, image, _, result, _ in
-        guard result == .succeeded, let image = image else { return }
-        DispatchQueue.main.async {
-            let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("AsciiReef")
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            // a new name each time: macOS keeps showing what it read from a name it already knows
-            stillName = 1 - stillName
-            let url = dir.appendingPathComponent("still-\(stillName).jpg")
-            guard let out = CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil) else { return }
-            CGImageDestinationAddImage(out, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
-            guard CGImageDestinationFinalize(out) else { return }
-            for screen in NSScreen.screens {
-                try? NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [
-                    .imageScaling: NSImageScaling.scaleProportionallyUpOrDown.rawValue, .allowClipping: true,
-                ])
-            }
-        }
-    }
-}
 if film != nil {
-    keepStill()
+    // While Spaces slide, a window on all Spaces is hidden and macOS shows its own picture; a window of the
+    // Space itself slides in with it. So each Space gets windows of its own, the first time it is shown.
     NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification,
-                                                      object: nil, queue: .main) { _ in keepStill() }
+                                                      object: nil, queue: .main) { _ in
+        windows += makeWindows(NSScreen.screens.filter { s in !windows.contains { $0.isOnActiveSpace && $0.screen == s } })
+    }
     // after sleep the player can be left paused: start it again
     for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
         NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { _ in player.play() }
@@ -97,7 +74,12 @@ func cover() {
         (w.contentView as? ScreenSaverView)?.stopAnimation()
         w.close()
     }
-    windows = NSScreen.screens.compactMap { screen in
+    windows = makeWindows()
+}
+
+// a window per screen: for a film on this Space only, for a scene on all of them
+func makeWindows(_ screens: [NSScreen] = NSScreen.screens) -> [NSWindow] {
+    screens.compactMap { screen in
         let frame = NSRect(origin: .zero, size: screen.frame.size)
         let view: NSView
         if film != nil {
@@ -112,7 +94,7 @@ func cover() {
         }
         let w = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         w.level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopWindow)))
-        w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        w.collectionBehavior = film != nil ? [.stationary, .ignoresCycle] : [.canJoinAllSpaces, .stationary, .ignoresCycle]
         w.ignoresMouseEvents = true
         w.isReleasedWhenClosed = false
         w.contentView = view
