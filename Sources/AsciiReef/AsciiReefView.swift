@@ -34,6 +34,8 @@ public final class AsciiReefView: ScreenSaverView {
     private var drawn = AsciiReefView.anyScene()
     private var stage: Stage?
     private static let live = NSHashTable<AsciiReefView>.weakObjects()
+    /// shown as the desktop picture by Tools/wallpaper: no music, no status line, no leaving with the saver
+    private static let isWallpaper = ProcessInfo.processInfo.environment["ASCII_REEF_WALLPAPER"] != nil
     private var startedAt: CFTimeInterval = 0
     private var dismissedAt: CFTimeInterval?
     private var lastWatch: CFTimeInterval = 0
@@ -131,7 +133,7 @@ public final class AsciiReefView: ScreenSaverView {
     private func readOptions() {
         // a view that is running takes the new pace as it is set
         animationTimeInterval = 1 / Double(Settings.fps)
-        showHUD = Settings.hud
+        showHUD = Settings.hud && !AsciiReefView.isWallpaper
         charSize = Settings.charSize
         choice = Settings.scene
         // `make reef` and `make aquarium` ask for a scene by name
@@ -147,13 +149,13 @@ public final class AsciiReefView: ScreenSaverView {
 
     private func startMusicIfWanted() {
         // cheapest first: this runs on every frame until the music is decided
-        guard !holdsMusic, !isThumbnail, Settings.music, isRealScreenSaver else { return }
+        guard !AsciiReefView.isWallpaper, !holdsMusic, !isThumbnail, Settings.music, isRealScreenSaver else { return }
         holdsMusic = true
         Music.shared.acquire(volume: Settings.volume)
     }
 
     @objc private func saverWillStop(_ note: Notification) {
-        guard !isThumbnail else { return }
+        guard !isThumbnail, !AsciiReefView.isWallpaper else { return }
         log.info("willstop: leaving")
         stopped = true
         musicPending = false

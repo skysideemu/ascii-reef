@@ -35,7 +35,7 @@ else
 NOTARY_AUTH := --keychain-profile "$(NOTARY_PROFILE)"
 endif
 
-.PHONY: all saver install uninstall run reef aquarium forest check crab jelly stage music thumbnail frame promo zip notarize dmg clean
+.PHONY: all saver install uninstall run reef aquarium forest check crab jelly stage music thumbnail frame promo zip notarize dmg clean wallpaper wallpaper-on wallpaper-off
 
 all: saver
 
@@ -189,6 +189,29 @@ dmg: build/dmg-bg.tiff
 		spctl --assess --type open --context context:primary-signature -vv $(DMG); \
 	fi
 	@echo "built $(DMG)"
+
+# the saver as the desktop picture: every screen, under the icons and all windows
+WALLPAPER_AGENT := $(HOME)/Library/LaunchAgents/com.a0s.AsciiReef.wallpaper.plist
+
+build/reef-wallpaper: Tools/wallpaper/main.swift
+	@mkdir -p build
+	$(SWIFTC) -O -swift-version 5 Tools/wallpaper/main.swift -o $@
+
+# five seconds on the desktop, then a report
+wallpaper: $(SAVER) build/reef-wallpaper
+	build/reef-wallpaper $(SAVER) --seconds 5
+
+# for good: started at login, started again if it stops
+wallpaper-on: $(SAVER) build/reef-wallpaper
+	mkdir -p $(HOME)/Library/LaunchAgents
+	sed -e 's|@DIR@|$(CURDIR)|g' Tools/wallpaper/agent.plist > "$(WALLPAPER_AGENT)"
+	-launchctl bootout gui/$$(id -u) "$(WALLPAPER_AGENT)" 2>/dev/null; true
+	launchctl bootstrap gui/$$(id -u) "$(WALLPAPER_AGENT)"
+	@echo "the reef is the desktop picture; make wallpaper-off takes it away"
+
+wallpaper-off:
+	-launchctl bootout gui/$$(id -u) "$(WALLPAPER_AGENT)" 2>/dev/null; true
+	rm -f "$(WALLPAPER_AGENT)"
 
 clean:
 	rm -rf build
