@@ -80,6 +80,8 @@ if seconds > 0 {
             print(String(format: "%@: scene %.1f ms, draw %.1f ms per frame", (v.value(forKey: "sceneName") as? String) ?? "?", sc * 1000 / Double(n), dr * 1000 / Double(n)))
         }
         print(String(format: "process: %.0f%% of one core over %.0f s", (cpu - cpuAtStart) / (CACurrentMediaTime() - startedAt) * 100, CACurrentMediaTime() - startedAt))
+        for w in windows { (w.contentView as? ScreenSaverView)?.stopAnimation() }
+        if let v = windows.first?.contentView, let b = v.value(forKey: "benchmark") as? String { print(b) }
         exit(!drawn.isEmpty && drawn.allSatisfy { $0 > 0 } ? 0 : 1)
     }
 }

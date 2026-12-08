@@ -49,6 +49,31 @@ public final class AsciiReefView: ScreenSaverView {
     @objc public private(set) dynamic var drawSeconds = 0.0
     @objc public var sceneName: String { scene?.kind.rawValue ?? "" }
 
+    /// The same scene worked out frame after frame with no pause, on a thread of the highest priority and on
+    /// one of the lowest: how fast the processor is when it is kept busy, next to the frames the wallpaper draws
+    /// with a pause between each. Milliseconds a frame. Stop the animation first.
+    @objc public var benchmark: String {
+        guard let r = canvas?.renderer, r.cols > 0 else { return "" }
+        func run(_ qos: DispatchQoS.QoSClass) -> Double {
+            var ms = 0.0
+            let done = DispatchSemaphore(value: 0)
+            DispatchQueue.global(qos: qos).async {
+                let s = ReefScene(cols: r.cols, rows: r.rows, cellAspect: r.cellAspect, seed: 7, kind: self.kind,
+                                  density: r.density, scattered: true, hidden: self.options.hidden)
+                self.options.apply(to: s)
+                s.showHUD = false
+                for _ in 0..<30 { s.advance(1 / 15); s.render() }
+                let began = CACurrentMediaTime()
+                for _ in 0..<60 { s.advance(1 / 15); s.render() }
+                ms = (CACurrentMediaTime() - began) * 1000 / 60
+                done.signal()
+            }
+            done.wait()
+            return ms
+        }
+        return String(format: "scene without pauses: %.1f ms on the fast thread, %.1f ms on a background one", run(.userInteractive), run(.background))
+    }
+
     public override init?(frame: NSRect, isPreview: Bool) {
         super.init(frame: frame, isPreview: isPreview)
         setUp()
