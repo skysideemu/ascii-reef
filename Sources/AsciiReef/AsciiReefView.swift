@@ -36,6 +36,8 @@ public final class AsciiReefView: ScreenSaverView {
     private static let live = NSHashTable<AsciiReefView>.weakObjects()
     /// shown as the desktop picture by Tools/wallpaper: no music, no status line, no leaving with the saver
     private static let isWallpaper = ProcessInfo.processInfo.environment["ASCII_REEF_WALLPAPER"] != nil
+    /// The desktop picture is there all day and moves slowly: half the saver's frames, half its share of the processor.
+    private static let wallpaperFPS = 15
     private var startedAt: CFTimeInterval = 0
     private var dismissedAt: CFTimeInterval?
     private var lastWatch: CFTimeInterval = 0
@@ -60,7 +62,7 @@ public final class AsciiReefView: ScreenSaverView {
     }
 
     private func setUp() {
-        animationTimeInterval = 1 / Double(Settings.fps)
+        animationTimeInterval = 1 / Double(AsciiReefView.isWallpaper ? AsciiReefView.wallpaperFPS : Settings.fps)
         wantsLayer = true
         AsciiReefView.live.add(self)
         log.info("view \(Int(self.bounds.width))x\(Int(self.bounds.height)) in \(ProcessInfo.processInfo.processName, privacy: .public)[\(getpid())]")
@@ -132,7 +134,7 @@ public final class AsciiReefView: ScreenSaverView {
 
     private func readOptions() {
         // a view that is running takes the new pace as it is set
-        animationTimeInterval = 1 / Double(Settings.fps)
+        animationTimeInterval = 1 / Double(AsciiReefView.isWallpaper ? AsciiReefView.wallpaperFPS : Settings.fps)
         showHUD = Settings.hud && !AsciiReefView.isWallpaper
         charSize = Settings.charSize
         choice = Settings.scene
