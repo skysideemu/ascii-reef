@@ -51,29 +51,78 @@ public final class AsciiReefView: ScreenSaverView {
     @objc public private(set) dynamic var drawSeconds = 0.0
     @objc public var sceneName: String { scene?.kind.rawValue ?? "" }
 
-    /// The same scene worked out frame after frame with no pause, on a thread of the highest priority and on
-    /// one of the lowest: how fast the processor is when it is kept busy, next to the frames the wallpaper draws
-    /// with a pause between each. Milliseconds a frame. Stop the animation first.
+    /// The same scene worked out frame after frame, on threads of different kinds, with no pause and with the
+    /// wallpaper's pause between frames: how fast the processor is for each. Milliseconds a frame.
+    /// Stop the animation first.
     @objc public var benchmark: String {
         guard let r = canvas?.renderer, r.cols > 0 else { return "" }
-        func run(_ qos: DispatchQoS.QoSClass) -> Double {
+        let scene = { () -> ReefScene in
+            let s = ReefScene(cols: r.cols, rows: r.rows, cellAspect: r.cellAspect, seed: 7, kind: self.kind,
+                              density: r.density, scattered: true, hidden: self.options.hidden)
+            self.options.apply(to: s)
+            s.showHUD = false
+            for _ in 0..<30 { s.advance(1 / 15); s.render() }
+            return s
+        }
+        /// `pause`: seconds between two frames, as the wallpaper has them
+        func frames(_ s: ReefScene, pause: Double) -> Double {
+            let n = pause > 0 ? 20 : 60
+            var took = 0.0
+            for _ in 0..<n {
+                if pause > 0 { usleep(useconds_t(pause * 1e6)) }
+                let began = CACurrentMediaTime()
+                s.advance(1 / 15)
+                s.render()
+                took += CACurrentMediaTime() - began
+            }
+            return took * 1000 / Double(n)
+        }
+        func onQueue(_ qos: DispatchQoS.QoSClass, pause: Double) -> Double {
             var ms = 0.0
             let done = DispatchSemaphore(value: 0)
             DispatchQueue.global(qos: qos).async {
-                let s = ReefScene(cols: r.cols, rows: r.rows, cellAspect: r.cellAspect, seed: 7, kind: self.kind,
-                                  density: r.density, scattered: true, hidden: self.options.hidden)
-                self.options.apply(to: s)
-                s.showHUD = false
-                for _ in 0..<30 { s.advance(1 / 15); s.render() }
-                let began = CACurrentMediaTime()
-                for _ in 0..<60 { s.advance(1 / 15); s.render() }
-                ms = (CACurrentMediaTime() - began) * 1000 / 60
+                ms = frames(scene(), pause: pause)
                 done.signal()
             }
             done.wait()
             return ms
         }
-        return String(format: "scene without pauses: %.1f ms on the fast thread, %.1f ms on a background one", run(.userInteractive), run(.background))
+        func onRealtime(pause: Double) -> Double {
+            var ms = 0.0
+            let done = DispatchSemaphore(value: 0)
+            let t = Thread {
+                AsciiReefView.makeRealtime(period: 1 / Double(AsciiReefView.wallpaperFPS))
+                ms = frames(scene(), pause: pause)
+                done.signal()
+            }
+            t.start()
+            done.wait()
+            return ms
+        }
+        let pause = 1 / Double(AsciiReefView.wallpaperFPS)
+        return String(format: """
+            scene without pauses: %.1f ms on the fast thread, %.1f ms on a background one
+            scene with pauses:    %.1f ms on the fast thread, %.1f ms on a realtime one
+            """, onQueue(.userInteractive, pause: 0), onQueue(.background, pause: 0),
+            onQueue(.userInteractive, pause: pause), onRealtime(pause: pause))
+    }
+
+    /// Tells the scheduler that the calling thread has a little work at a steady pace, every `period` seconds,
+    /// to be done on time: as sound is. It then runs on the fast cores from the start of each burst.
+    static func makeRealtime(period: Double) {
+        var tb = mach_timebase_info_data_t()
+        mach_timebase_info(&tb)
+        func ticks(_ s: Double) -> UInt32 { UInt32(s * 1e9 * Double(tb.denom) / Double(tb.numer)) }
+        // the work takes about 2 ms; allowed more, so a slow frame is not taken for one that runs away
+        var policy = thread_time_constraint_policy_data_t(
+            period: ticks(period), computation: ticks(0.008), constraint: ticks(period / 2), preemptible: 1)
+        let count = mach_msg_type_number_t(MemoryLayout<thread_time_constraint_policy_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &policy) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                thread_policy_set(pthread_mach_thread_np(pthread_self()), thread_policy_flavor_t(THREAD_TIME_CONSTRAINT_POLICY), $0, count)
+            }
+        }
+        if result != KERN_SUCCESS { log.error("realtime: \(result)") }
     }
 
     public override init?(frame: NSRect, isPreview: Bool) {
