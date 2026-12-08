@@ -38,6 +38,8 @@ public final class AsciiReefView: ScreenSaverView {
     private static let isWallpaper = ProcessInfo.processInfo.environment["ASCII_REEF_WALLPAPER"] != nil
     /// The desktop picture is there all day and moves slowly: half the saver's frames, half its share of the processor.
     private static let wallpaperFPS = 15
+    /// `reef-wallpaper --seconds`: drawn even under the terminal it was started from
+    private static let measuring = ProcessInfo.processInfo.environment["ASCII_REEF_MEASURE"] != nil
     private var startedAt: CFTimeInterval = 0
     private var dismissedAt: CFTimeInterval?
     private var lastWatch: CFTimeInterval = 0
@@ -281,7 +283,7 @@ public final class AsciiReefView: ScreenSaverView {
             return
         }
         // the desktop picture under windows that hide all of it: nothing to draw
-        if AsciiReefView.isWallpaper, let w = window, !w.occlusionState.contains(.visible) { return }
+        if AsciiReefView.isWallpaper, !AsciiReefView.measuring, let w = window, !w.occlusionState.contains(.visible) { return }
         if musicPending {
             startMusicIfWanted()
             if holdsMusic || CACurrentMediaTime() > musicDeadline { musicPending = false }

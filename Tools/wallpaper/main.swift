@@ -17,6 +17,7 @@ while !args.isEmpty {
     let a = args.removeFirst()
     if a == "--seconds" { seconds = Double(args.isEmpty ? "" : args.removeFirst()) ?? 0 } else { path = a }
 }
+if seconds > 0 { setenv("ASCII_REEF_MEASURE", "1", 1) }
 
 guard let bundle = Bundle(path: path), bundle.load(),
       let cls = bundle.principalClass as? ScreenSaverView.Type
