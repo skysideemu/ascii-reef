@@ -38,6 +38,10 @@ public final class AsciiReefView: ScreenSaverView {
     private static let isWallpaper = ProcessInfo.processInfo.environment["ASCII_REEF_WALLPAPER"] != nil
     /// The desktop picture is there all day and moves slowly: half the saver's frames, half its share of the processor.
     private static let wallpaperFPS = 15
+    /// `reef-wallpaper --video FILE`: that video instead of a scene, at the pace of a film
+    private static let videoPath = ProcessInfo.processInfo.environment["ASCII_REEF_VIDEO"]
+    private static var pace: Int { isWallpaper ? (videoPath != nil ? 30 : wallpaperFPS) : Settings.fps }
+    private lazy var video: VideoSource? = AsciiReefView.videoPath.flatMap { VideoSource(path: $0) }
     /// `reef-wallpaper --seconds`: drawn even under the terminal it was started from
     private static let measuring = ProcessInfo.processInfo.environment["ASCII_REEF_MEASURE"] != nil
     private var startedAt: CFTimeInterval = 0
@@ -142,7 +146,7 @@ public final class AsciiReefView: ScreenSaverView {
     }
 
     private func setUp() {
-        animationTimeInterval = 1 / Double(AsciiReefView.isWallpaper ? AsciiReefView.wallpaperFPS : Settings.fps)
+        animationTimeInterval = 1 / Double(AsciiReefView.pace)
         wantsLayer = true
         AsciiReefView.live.add(self)
         log.info("view \(Int(self.bounds.width))x\(Int(self.bounds.height)) in \(ProcessInfo.processInfo.processName, privacy: .public)[\(getpid())]")
@@ -214,7 +218,7 @@ public final class AsciiReefView: ScreenSaverView {
 
     private func readOptions() {
         // a view that is running takes the new pace as it is set
-        animationTimeInterval = 1 / Double(AsciiReefView.isWallpaper ? AsciiReefView.wallpaperFPS : Settings.fps)
+        animationTimeInterval = 1 / Double(AsciiReefView.pace)
         showHUD = Settings.hud && !AsciiReefView.isWallpaper
         charSize = Settings.charSize
         choice = Settings.scene
@@ -358,6 +362,11 @@ public final class AsciiReefView: ScreenSaverView {
         scene.showHUD = showHUD && !isThumbnail
         scene.fps = canvas.fps
         options.apply(to: scene)
+        if let video = video {
+            // black until the first frame of the video is there
+            scene.picture = video.colors(cols: scene.cols, rows: scene.rows, cellAspect: renderer.cellAspect)
+                ?? [V3](repeating: .zero, count: scene.cols * scene.rows)
+        }
         guard let frame = canvas.next() else { return }
         busy = true
         if AsciiReefView.apart {

@@ -8,6 +8,7 @@
 	<array>
 		<string>@DIR@/build/reef-wallpaper</string>
 		<string>@DIR@/build/AsciiReef.saver</string>
+		<!--@VIDEO@-->
 	</array>
 	<key>RunAtLoad</key>
 	<true/>

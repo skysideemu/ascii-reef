@@ -197,14 +197,18 @@ build/reef-wallpaper: Tools/wallpaper/main.swift
 	@mkdir -p build
 	$(SWIFTC) -O -swift-version 5 Tools/wallpaper/main.swift -o $@
 
+# VIDEO=file shows that video in characters instead of a scene, in `make wallpaper` and `make wallpaper-on`
+VIDEO_PATH = $(if $(filter /% ~%,$(VIDEO)),$(VIDEO),$(CURDIR)/$(VIDEO))
+
 # five seconds on the desktop, then a report
 wallpaper: $(SAVER) build/reef-wallpaper
-	build/reef-wallpaper $(SAVER) --seconds 5
+	build/reef-wallpaper $(SAVER) --seconds 5 $(if $(VIDEO),--video "$(VIDEO_PATH)")
 
 # for good: started at login, started again if it stops
 wallpaper-on: $(SAVER) build/reef-wallpaper
 	mkdir -p $(HOME)/Library/LaunchAgents
-	sed -e 's|@DIR@|$(CURDIR)|g' Tools/wallpaper/agent.plist > "$(WALLPAPER_AGENT)"
+	sed -e 's|@DIR@|$(CURDIR)|g' -e 's|<!--@VIDEO@-->|$(if $(VIDEO),<string>--video</string><string>$(VIDEO_PATH)</string>)|' \
+		Tools/wallpaper/agent.plist > "$(WALLPAPER_AGENT)"
 	-launchctl bootout gui/$$(id -u) "$(WALLPAPER_AGENT)" 2>/dev/null; true
 	launchctl bootstrap gui/$$(id -u) "$(WALLPAPER_AGENT)"
 	@echo "the reef is the desktop picture; make wallpaper-off takes it away"

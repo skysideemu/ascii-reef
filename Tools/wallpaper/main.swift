@@ -3,6 +3,7 @@
 //
 //   reef-wallpaper build/AsciiReef.saver               until it is stopped
 //   reef-wallpaper build/AsciiReef.saver --seconds 5   then report the frames drawn and exit
+//   reef-wallpaper build/AsciiReef.saver --video FILE  that video in characters, over and over, instead of a scene
 
 import AppKit
 import ScreenSaver
@@ -15,7 +16,13 @@ var seconds = 0.0
 var args = Array(CommandLine.arguments.dropFirst())
 while !args.isEmpty {
     let a = args.removeFirst()
-    if a == "--seconds" { seconds = Double(args.isEmpty ? "" : args.removeFirst()) ?? 0 } else { path = a }
+    if a == "--seconds" {
+        seconds = Double(args.isEmpty ? "" : args.removeFirst()) ?? 0
+    } else if a == "--video", !args.isEmpty {
+        setenv("ASCII_REEF_VIDEO", args.removeFirst(), 1)
+    } else {
+        path = a
+    }
 }
 if seconds > 0 { setenv("ASCII_REEF_MEASURE", "1", 1) }
 

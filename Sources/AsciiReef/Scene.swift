@@ -85,7 +85,10 @@ final class ReefScene {
     private(set) var glow: [UInt8]
     /// light on what is behind the characters, rgba per cell
     private(set) var backdrop: [UInt8]
-    var water: (top: V3, deep: V3) { place.water }
+    var water: (top: V3, deep: V3) { picture == nil ? place.water : (.zero, .zero) }
+    /// A picture to show instead of the scene, one colour per cell, row by row (a frame of a video):
+    /// drawn in characters as the scene is, and the scene stands still meanwhile.
+    var picture: [V3]?
 
     /// Sand off the bottom: fine silt that hangs in the water, and grains that drop straight back.
     private struct Silt { var p: V3; var v: V3; var age: Float; var life: Float; var grain: Bool }
@@ -193,6 +196,7 @@ final class ReefScene {
     // MARK: simulation
 
     func advance(_ dt: Float) {
+        if picture != nil { return }
         acc += min(max(dt, 0), 0.1)
         let h: Float = 1 / 60
         while acc >= h {
@@ -400,6 +404,10 @@ final class ReefScene {
     // MARK: drawing
 
     func render() {
+        if let picture = picture, picture.count == cols * rows {
+            draw(picture)
+            return
+        }
         cast()
         place.look(time)
         buf.clear()
@@ -413,6 +421,23 @@ final class ReefScene {
         place.finish(buf, backdrop: &lit, t: time)
         hudLine = nil
         if showHUD { drawHUD() }
+        pack()
+    }
+
+    /// Brighter cells in denser characters, each in the colour of its place in the picture, on a dim
+    /// copy of the picture so that it still reads between them.
+    private func draw(_ picture: [V3]) {
+        let ramp: [UInt8] = Array(" .:-=+*#%@".utf8)
+        buf.clear()
+        for i in 0..<cols * rows {
+            let c = picture[i]
+            let l = 0.299 * c.x + 0.587 * c.y + 0.114 * c.z
+            buf.glyph[i] = ramp[min(Int(l * Float(ramp.count - 1) + 0.5), ramp.count - 1)]
+            // the colour of a dim cell brought up, so its hue shows in a thin character
+            buf.color[i] = c * min(1.6, 0.55 / max(l, 0.05) + 0.6)
+            lit[i] = c * 0.14
+        }
+        hudLine = nil
         pack()
     }
 
