@@ -4,8 +4,10 @@
 //   reef-wallpaper build/AsciiReef.saver               until it is stopped
 //   reef-wallpaper build/AsciiReef.saver --seconds 5   then report the frames drawn and exit
 //   reef-wallpaper build/AsciiReef.saver --video FILE  that video in characters, over and over, instead of a scene
+//   reef-wallpaper build/AsciiReef.saver --film FILE   that video as it is, over and over (one made in characters already)
 
 import AppKit
+import AVFoundation
 import ScreenSaver
 
 // the saver leaves out the music and the status line, and stays when the real saver stops
@@ -13,11 +15,14 @@ setenv("ASCII_REEF_WALLPAPER", "1", 1)
 
 var path = "build/AsciiReef.saver"
 var seconds = 0.0
+var film: String?
 var args = Array(CommandLine.arguments.dropFirst())
 while !args.isEmpty {
     let a = args.removeFirst()
     if a == "--seconds" {
         seconds = Double(args.isEmpty ? "" : args.removeFirst()) ?? 0
+    } else if a == "--film", !args.isEmpty {
+        film = (args.removeFirst() as NSString).expandingTildeInPath
     } else if a == "--video", !args.isEmpty {
         setenv("ASCII_REEF_VIDEO", args.removeFirst(), 1)
     } else {
@@ -41,6 +46,15 @@ let awake = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowin
 
 var windows: [NSWindow] = []
 
+// a film is played by the video hardware: next to nothing for the processor
+let player = AVQueuePlayer()
+let looper = film.map { AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: URL(fileURLWithPath: $0))) }
+if film != nil {
+    player.isMuted = true
+    player.preventsDisplaySleepDuringVideoPlayback = false
+    player.play()
+}
+
 // a window per screen, made again when screens come, go or change size
 func cover() {
     for w in windows {
@@ -48,7 +62,18 @@ func cover() {
         w.close()
     }
     windows = NSScreen.screens.compactMap { screen in
-        guard let view = cls.init(frame: NSRect(origin: .zero, size: screen.frame.size), isPreview: false) else { return nil }
+        let frame = NSRect(origin: .zero, size: screen.frame.size)
+        let view: NSView
+        if film != nil {
+            let layer = AVPlayerLayer(player: player)
+            layer.videoGravity = .resizeAspectFill
+            view = NSView(frame: frame)
+            view.layer = layer
+            view.wantsLayer = true
+        } else {
+            guard let saver = cls.init(frame: frame, isPreview: false) else { return nil }
+            view = saver
+        }
         let w = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         w.level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopWindow)))
         w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
@@ -57,7 +82,7 @@ func cover() {
         w.contentView = view
         w.setFrame(screen.frame, display: false)
         w.orderFront(nil)
-        view.startAnimation()
+        (view as? ScreenSaverView)?.startAnimation()
         return w
     }
 }
@@ -76,6 +101,10 @@ if seconds > 0 {
         cpuAtStart = Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
     }
     DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+        if film != nil {
+            print("\(windows.count) screen(s), film: \(player.currentItem?.status == .readyToPlay ? "playing" : "not playing")")
+            exit(player.currentItem?.status == .readyToPlay ? 0 : 1)
+        }
         let drawn = windows.map { ($0.contentView?.value(forKey: "framesDrawn") as? Int) ?? 0 }
         print("\(windows.count) screen(s), frames drawn: \(drawn)")
         // where the processor's time goes: the scene, the Metal draw (waiting for the GPU included), and all of it

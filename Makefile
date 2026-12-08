@@ -199,15 +199,17 @@ build/reef-wallpaper: Tools/wallpaper/main.swift
 
 # VIDEO=file shows that video in characters instead of a scene, in `make wallpaper` and `make wallpaper-on`
 VIDEO_PATH = $(if $(filter /% ~%,$(firstword $(VIDEO))),$(VIDEO),$(CURDIR)/$(VIDEO))
+# FILM=file plays that video as it is, one already made in characters
+FILM_PATH = $(if $(filter /% ~%,$(firstword $(FILM))),$(FILM),$(CURDIR)/$(FILM))
 
 # five seconds on the desktop, then a report
 wallpaper: $(SAVER) build/reef-wallpaper
-	build/reef-wallpaper $(SAVER) --seconds 5 $(if $(VIDEO),--video "$(VIDEO_PATH)")
+	build/reef-wallpaper $(SAVER) --seconds 5 $(if $(VIDEO),--video "$(VIDEO_PATH)")$(if $(FILM), --film "$(FILM_PATH)")
 
 # for good: started at login, started again if it stops
 wallpaper-on: $(SAVER) build/reef-wallpaper
 	mkdir -p $(HOME)/Library/LaunchAgents
-	sed -e 's|@DIR@|$(CURDIR)|g' -e 's|<!--@VIDEO@-->|$(if $(VIDEO),<string>--video</string><string>$(VIDEO_PATH)</string>)|' \
+	sed -e 's|@DIR@|$(CURDIR)|g' -e 's|<!--@VIDEO@-->|$(if $(VIDEO),<string>--video</string><string>$(VIDEO_PATH)</string>)$(if $(FILM),<string>--film</string><string>$(FILM_PATH)</string>)|' \
 		Tools/wallpaper/agent.plist > "$(WALLPAPER_AGENT)"
 	-launchctl bootout gui/$$(id -u) "$(WALLPAPER_AGENT)" 2>/dev/null; true
 	launchctl bootstrap gui/$$(id -u) "$(WALLPAPER_AGENT)"
