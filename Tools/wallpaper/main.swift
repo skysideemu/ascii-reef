@@ -54,14 +54,32 @@ func cover() {
     }
 }
 
+var startedAt = 0.0, cpuAtStart = 0.0
 cover()
 NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                        object: nil, queue: .main) { _ in cover() }
 
 if seconds > 0 {
+    // from here on: loading the bundle and making the windows are not what is measured
+    DispatchQueue.main.async {
+        var u = rusage()
+        getrusage(RUSAGE_SELF, &u)
+        startedAt = CACurrentMediaTime()
+        cpuAtStart = Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
+    }
     DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
         let drawn = windows.map { ($0.contentView?.value(forKey: "framesDrawn") as? Int) ?? 0 }
         print("\(windows.count) screen(s), frames drawn: \(drawn)")
+        // where the processor's time goes: the scene, the Metal draw (waiting for the GPU included), and all of it
+        var u = rusage()
+        getrusage(RUSAGE_SELF, &u)
+        let cpu = Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
+        for (w, n) in zip(windows, drawn) where n > 0 {
+            let v = w.contentView!
+            let sc = (v.value(forKey: "sceneSeconds") as? Double) ?? 0, dr = (v.value(forKey: "drawSeconds") as? Double) ?? 0
+            print(String(format: "%@: scene %.1f ms, draw %.1f ms per frame", (v.value(forKey: "sceneName") as? String) ?? "?", sc * 1000 / Double(n), dr * 1000 / Double(n)))
+        }
+        print(String(format: "process: %.0f%% of one core over %.0f s", (cpu - cpuAtStart) / (CACurrentMediaTime() - startedAt) * 100, CACurrentMediaTime() - startedAt))
         exit(!drawn.isEmpty && drawn.allSatisfy { $0 > 0 } ? 0 : 1)
     }
 }

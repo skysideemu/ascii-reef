@@ -44,6 +44,10 @@ public final class AsciiReefView: ScreenSaverView {
     private var dormant = false
     /// frames that made it to the screen (the test host reads this)
     @objc public private(set) dynamic var framesDrawn = 0
+    /// seconds spent working out the scene, and drawing it with Metal, over all frames (the wallpaper host reports them)
+    @objc public private(set) dynamic var sceneSeconds = 0.0
+    @objc public private(set) dynamic var drawSeconds = 0.0
+    @objc public var sceneName: String { scene?.kind.rawValue ?? "" }
 
     public override init?(frame: NSRect, isPreview: Bool) {
         super.init(frame: frame, isPreview: isPreview)
@@ -289,12 +293,15 @@ public final class AsciiReefView: ScreenSaverView {
             let began = CACurrentMediaTime()
             scene.advance(Float(dt))
             scene.render()
+            let rendered = CACurrentMediaTime()
             let drawn = canvas.draw(scene, into: frame)
             let took = CACurrentMediaTime() - began
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.busy = false
                 self.took = took
+                self.sceneSeconds += rendered - began
+                self.drawSeconds += took - (rendered - began)
                 // not if the scene was dropped or changed meanwhile
                 if drawn, self.scene === scene, canvas.present(frame) { self.framesDrawn += 1 }
             }
