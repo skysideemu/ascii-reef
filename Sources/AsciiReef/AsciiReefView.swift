@@ -249,6 +249,8 @@ public final class AsciiReefView: ScreenSaverView {
             AsciiReefView.missedOne()
             return
         }
+        // the desktop picture under windows that hide all of it: nothing to draw
+        if AsciiReefView.isWallpaper, let w = window, !w.occlusionState.contains(.visible) { return }
         if musicPending {
             startMusicIfWanted()
             if holdsMusic || CACurrentMediaTime() > musicDeadline { musicPending = false }

@@ -27,6 +27,9 @@ else {
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)  // no Dock icon, no menu bar
+// an app in the background with no window of its own in front is put to sleep by App Nap: its frames
+// come late and run on the slow cores, where each costs three times the processor's time; sleep stays allowed
+let awake = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "the desktop picture moves")
 
 var windows: [NSWindow] = []
 
