@@ -41,35 +41,45 @@ final class CellBuffer {
     let rows: Int
     let count: Int
 
-    var depth: [Float]
-    var mat: [UInt8]
-    var oid: [UInt16]
-    var lum: [Float]
-    var par: [V3]
-    var glyph: [UInt8]
-    var color: [V3]
+    // plain memory, not arrays: every write into an array held by a class first checks that no one else
+    // holds it, and the drawing writes into these a few hundred thousand times a frame
+    let depth: UnsafeMutablePointer<Float>
+    let mat: UnsafeMutablePointer<UInt8>
+    let oid: UnsafeMutablePointer<UInt16>
+    let lum: UnsafeMutablePointer<Float>
+    let par: UnsafeMutablePointer<V3>
+    let glyph: UnsafeMutablePointer<UInt8>
+    let color: UnsafeMutablePointer<V3>
 
     init(cols: Int, rows: Int) {
         self.cols = cols
         self.rows = rows
         count = cols * rows
-        depth = [Float](repeating: .greatestFiniteMagnitude, count: count)
-        mat = [UInt8](repeating: 0, count: count)
-        oid = [UInt16](repeating: 0, count: count)
-        lum = [Float](repeating: 0, count: count)
-        par = [V3](repeating: .zero, count: count)
-        glyph = [UInt8](repeating: 0, count: count)
-        color = [V3](repeating: .zero, count: count)
+        func make<T>(_ v: T) -> UnsafeMutablePointer<T> {
+            let p = UnsafeMutablePointer<T>.allocate(capacity: cols * rows)
+            p.initialize(repeating: v, count: cols * rows)
+            return p
+        }
+        depth = make(.greatestFiniteMagnitude)
+        mat = make(0)
+        oid = make(0)
+        lum = make(0)
+        par = make(.zero)
+        glyph = make(0)
+        color = make(.zero)
+    }
+
+    deinit {
+        depth.deallocate(); mat.deallocate(); oid.deallocate(); lum.deallocate()
+        par.deallocate(); glyph.deallocate(); color.deallocate()
     }
 
     func clear() {
-        for i in 0..<count {
-            depth[i] = .greatestFiniteMagnitude
-            mat[i] = 0
-            oid[i] = 0
-            glyph[i] = 0
-            color[i] = .zero
-        }
+        depth.update(repeating: .greatestFiniteMagnitude, count: count)
+        mat.update(repeating: 0, count: count)
+        oid.update(repeating: 0, count: count)
+        glyph.update(repeating: 0, count: count)
+        color.update(repeating: .zero, count: count)
     }
 
     /// One finished character at a projected point.
@@ -143,9 +153,10 @@ final class CellBuffer {
             for cc in c0...c1 {
                 let px = Float(cc) + 0.5
                 let w0 = ((x1 - px) * (y2 - py) - (x2 - px) * (y1 - py)) * inv
+                if w0 < e { continue }
                 let w1 = ((x2 - px) * (y0 - py) - (x0 - px) * (y2 - py)) * inv
                 let w2 = 1 - w0 - w1
-                if w0 < e || w1 < e || w2 < e { continue }
+                if w1 < e || w2 < e { continue }
                 let z = w0 * a.s.z + w1 * b.s.z + w2 * c.s.z
                 let i = r * cols + cc
                 if z >= depth[i] { continue }

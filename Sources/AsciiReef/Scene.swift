@@ -564,35 +564,49 @@ final class ReefScene {
 
     private func pack() {
         let n = cols * rows
-        for i in 0..<n {
-            let g = buf.glyph[i]
-            let c = buf.color[i]
-            cells[i * 4] = UInt8(clamp01(c.x) * 255)
-            cells[i * 4 + 1] = UInt8(clamp01(c.y) * 255)
-            cells[i * 4 + 2] = UInt8(clamp01(c.z) * 255)
-            cells[i * 4 + 3] = g > 32 && g < 127 ? g - 32 : 0
-            glowA[i] = c * ink(g)
-        }
+        let (glyphs, colors) = (buf.glyph, buf.color)
+        // through pointers: a write into an array held by the scene checks first that no one else holds it
+        cells.withUnsafeMutableBufferPointer { cells in
+        glowA.withUnsafeMutableBufferPointer { glowA in
+            for i in 0..<n {
+                let g = glyphs[i]
+                let c = colors[i]
+                cells[i * 4] = UInt8(clamp01(c.x) * 255)
+                cells[i * 4 + 1] = UInt8(clamp01(c.y) * 255)
+                cells[i * 4 + 2] = UInt8(clamp01(c.z) * 255)
+                cells[i * 4 + 3] = g > 32 && g < 127 ? g - 32 : 0
+                glowA[i] = c * ink(g)
+            }
+        }}
         // blur: wide across, narrow down (cells are twice as tall as wide)
-        blurH(&glowA, &glowB, blurAcross.0)
-        blurH(&glowB, &glowA, blurAcross.1)
-        blurV(&glowA, &glowB, blurDown)
-        blurV(&glowB, &glowA, blurDown)
-        for i in 0..<n {
-            let c = glowA[i]
-            glow[i * 4] = UInt8(clamp01(c.x) * 255)
-            glow[i * 4 + 1] = UInt8(clamp01(c.y) * 255)
-            glow[i * 4 + 2] = UInt8(clamp01(c.z) * 255)
-            glow[i * 4 + 3] = 255
-            let b = lit[i]
-            backdrop[i * 4] = UInt8(clamp01(b.x) * 255)
-            backdrop[i * 4 + 1] = UInt8(clamp01(b.y) * 255)
-            backdrop[i * 4 + 2] = UInt8(clamp01(b.z) * 255)
-            backdrop[i * 4 + 3] = 255
-        }
+        glowA.withUnsafeMutableBufferPointer { a in
+        glowB.withUnsafeMutableBufferPointer { b in
+            let a = a.baseAddress!, b = b.baseAddress!
+            blurH(a, b, blurAcross.0)
+            blurH(b, a, blurAcross.1)
+            blurV(a, b, blurDown)
+            blurV(b, a, blurDown)
+        }}
+        glow.withUnsafeMutableBufferPointer { glow in
+        backdrop.withUnsafeMutableBufferPointer { backdrop in
+        glowA.withUnsafeBufferPointer { glowA in
+        lit.withUnsafeBufferPointer { lit in
+            for i in 0..<n {
+                let c = glowA[i]
+                glow[i * 4] = UInt8(clamp01(c.x) * 255)
+                glow[i * 4 + 1] = UInt8(clamp01(c.y) * 255)
+                glow[i * 4 + 2] = UInt8(clamp01(c.z) * 255)
+                glow[i * 4 + 3] = 255
+                let b = lit[i]
+                backdrop[i * 4] = UInt8(clamp01(b.x) * 255)
+                backdrop[i * 4 + 1] = UInt8(clamp01(b.y) * 255)
+                backdrop[i * 4 + 2] = UInt8(clamp01(b.z) * 255)
+                backdrop[i * 4 + 3] = 255
+            }
+        }}}}
     }
 
-    private func blurH(_ src: inout [V3], _ dst: inout [V3], _ rad: Int) {
+    private func blurH(_ src: UnsafeMutablePointer<V3>, _ dst: UnsafeMutablePointer<V3>, _ rad: Int) {
         let k = 1 / Float(2 * rad + 1)
         for r in 0..<rows {
             let o = r * cols
@@ -605,7 +619,7 @@ final class ReefScene {
         }
     }
 
-    private func blurV(_ src: inout [V3], _ dst: inout [V3], _ rad: Int) {
+    private func blurV(_ src: UnsafeMutablePointer<V3>, _ dst: UnsafeMutablePointer<V3>, _ rad: Int) {
         let k = 1 / Float(2 * rad + 1)
         for c in 0..<cols {
             var sum = V3.zero

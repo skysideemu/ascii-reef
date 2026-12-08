@@ -27,6 +27,8 @@ final class Clam {
     private var nextShut: Float
     private var valves: [[V3]] = [[], []]
     private var mantle: [V3] = []
+    /// the time of the last step, whose shape is worked out only when it is drawn: several steps come between two frames
+    private var shapeAt: Float?
 
     /// `heading` turns its hinge about the vertical; `size` is how high it stands.
     init(at foot: V3, heading: Float, size: Float, rng: inout RNG) {
@@ -56,12 +58,18 @@ final class Clam {
         if close { shutLeft = max(shutLeft, 0.6) }
         let want: Float = shutLeft > 0 ? 0.05 : 0.46 + 0.025 * sin(t * 0.5)
         gape += (want - gape) * min(1, dt * (want < gape ? 14 : 0.45))
-        shape(t)
+        shapeAt = t
         return snapped
     }
 
     /// Where the mantle is, for letting air out of.
     var mouth: V3 { at + lean * (0.8 * size) }
+
+    /// how far a valve bulges out along a ray, the part of it that is the same on every ray
+    private static let swell = (0..<rays).map { j -> Float in
+        let u = Float(j) / Float(rays - 1)
+        return pow(sin(.pi * pow(u, 0.8)), 0.8)
+    }
 
     private func shape(_ t: Float) {
         let A = Clam.fans, T = Clam.rays, M = Clam.across
@@ -76,7 +84,7 @@ final class Clam {
                 let len = size * (0.8 + 0.2 * cos(a)) * (1 + 0.1 * flute)
                 for j in 0..<T {
                     let u = Float(j) / Float(T - 1)
-                    let bulge = 0.24 * pow(sin(.pi * pow(u, 0.8)), 0.8) * (0.6 + 0.4 * cos(a)) + 0.09 * u * flute
+                    let bulge = 0.24 * Clam.swell[j] * (0.6 + 0.4 * cos(a)) + 0.09 * u * flute
                     pts[i * T + j] = at + dir * (u * len) + out * (bulge * size)
                 }
             }
@@ -99,6 +107,10 @@ final class Clam {
     }
 
     func draw(_ buf: CellBuffer, _ cam: Camera, light: (V3) -> Float) {
+        if let t = shapeAt {
+            shape(t)
+            shapeAt = nil
+        }
         let A = Clam.fans, T = Clam.rays, M = Clam.across
         let foot = cam.project(at)
         for v in 0..<2 {
