@@ -167,8 +167,8 @@ final class Kelp {
             for i in 0..<3 {
                 for q in 0..<K {
                     let qb = (q + 1) % K
-                    buf.tri(body[i * K + q], body[(i + 1) * K + q], body[i * K + qb], mat: Mat.kelp, oid: oid)
-                    buf.tri(body[i * K + qb], body[(i + 1) * K + q], body[(i + 1) * K + qb], mat: Mat.kelp, oid: oid)
+                    buf.tri(body[i * K + q], body[(i + 1) * K + q], body[i * K + qb], mat: Mat.kelp, oid: oid, facing: -1)
+                    buf.tri(body[i * K + qb], body[(i + 1) * K + q], body[(i + 1) * K + qb], mat: Mat.kelp, oid: oid, facing: -1)
                 }
             }
         }
@@ -207,8 +207,8 @@ final class Kelp {
                 if max(sc[k].y, sc[k + 1].y) < -2 || min(sc[k].y, sc[k + 1].y) > rows + 2 { continue }
                 for j in 0..<K {
                     let jb = (j + 1) % K
-                    buf.tri(ring[k * K + j], ring[(k + 1) * K + j], ring[k * K + jb], mat: Mat.kelp, oid: id)
-                    buf.tri(ring[k * K + jb], ring[(k + 1) * K + j], ring[(k + 1) * K + jb], mat: Mat.kelp, oid: id)
+                    buf.tri(ring[k * K + j], ring[(k + 1) * K + j], ring[k * K + jb], mat: Mat.kelp, oid: id, facing: -1)
+                    buf.tri(ring[k * K + jb], ring[(k + 1) * K + j], ring[(k + 1) * K + jb], mat: Mat.kelp, oid: id, facing: -1)
                 }
                 var p0 = sc[k], p1 = sc[k + 1]
                 p0.z += 0.004

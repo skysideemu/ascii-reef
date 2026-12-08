@@ -122,11 +122,12 @@ final class CellBuffer {
         }
     }
 
-    /// A filled triangle, sampled at cell centres.
-    func tri(_ a: Vtx, _ b: Vtx, _ c: Vtx, mat m: UInt8, oid id: UInt16) {
+    /// A filled triangle, sampled at cell centres. `facing`: +1 or -1 leaves it out when it is wound the other
+    /// way round on screen, the side of a closed body turned away, which what is in front of it hides anyway.
+    func tri(_ a: Vtx, _ b: Vtx, _ c: Vtx, mat m: UInt8, oid id: UInt16, facing: Float = 0) {
         let x0 = a.s.x, y0 = a.s.y, x1 = b.s.x, y1 = b.s.y, x2 = c.s.x, y2 = c.s.y
         let area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)
-        if !(abs(area) > 1e-5) || !area.isFinite { return }
+        if !(abs(area) > 1e-5) || !area.isFinite || area * facing < 0 { return }
         let minX = min(x0, min(x1, x2)), maxX = max(x0, max(x1, x2))
         let minY = min(y0, min(y1, y2)), maxY = max(y0, max(y1, y2))
         if maxX < 0 || maxY < 0 || minX > Float(cols) || minY > Float(rows) { return }
