@@ -85,10 +85,9 @@ if film != nil {
     keepStill()
     NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification,
                                                       object: nil, queue: .main) { _ in keepStill() }
-    // nothing played while windows hide all of the desktop
-    NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
-                                           object: nil, queue: .main) { _ in
-        if windows.contains(where: { $0.occlusionState.contains(.visible) }) { player.play() } else { player.pause() }
+    // after sleep the player can be left paused: start it again
+    for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+        NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { _ in player.play() }
     }
 }
 
