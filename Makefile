@@ -198,7 +198,7 @@ build/reef-wallpaper: Tools/wallpaper/main.swift
 	$(SWIFTC) -O -swift-version 5 Tools/wallpaper/main.swift -o $@
 
 # VIDEO=file shows that video in characters instead of a scene, in `make wallpaper` and `make wallpaper-on`
-VIDEO_PATH = $(if $(filter /% ~%,$(VIDEO)),$(VIDEO),$(CURDIR)/$(VIDEO))
+VIDEO_PATH = $(if $(filter /% ~%,$(firstword $(VIDEO))),$(VIDEO),$(CURDIR)/$(VIDEO))
 
 # five seconds on the desktop, then a report
 wallpaper: $(SAVER) build/reef-wallpaper
